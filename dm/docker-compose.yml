@@ -1,0 +1,23 @@
+name: deploymgr
+services:
+  manager:
+    build: ./manager
+    ports: ["127.0.0.1:8000:8000"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - conf:/nginx
+      - data:/data
+    environment: ["DISCORD_WEBHOOK=${DISCORD_WEBHOOK:-}"]
+    networks: [deploynet]
+    depends_on: [nginx]
+    restart: unless-stopped
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: dm-nginx
+    ports: ["127.0.0.1:8080:80"]
+    volumes: ["conf:/etc/nginx/conf.d"]
+    networks: [deploynet]
+    restart: unless-stopped
+volumes: {conf: {}, data: {}}
+networks:
+  deploynet: {name: deploynet}

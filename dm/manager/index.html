@@ -1,0 +1,46 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deploy manager</title>
+<style>
+:root{color-scheme:light dark}
+body{font:15px/1.5 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem}
+input,button{font:inherit;padding:.3rem .5rem;margin:2px}
+.d{border-left:6px solid #888;padding:.3rem .7rem;margin:.5rem 0}
+.live{border-color:#1a7f4b}.failed,.rolled_back{border-color:#c0362c}
+.pulling,.starting,.checking,.observing{border-color:#c98a00}
+pre{overflow:auto;max-height:16rem;font-size:12px}
+</style>
+<h1>Deploy manager</h1>
+<form id="f"><input name="name" placeholder="app name" required><input name="image" placeholder="image:tag" required>
+<input name="port" type="number" placeholder="port" required><input name="health" value="/health" required><button>Register app</button></form>
+<p id="msg" role="status"></p><h2>Apps</h2><div id="apps"></div><h2>Deployments</h2><div id="deps"></div>
+<script>
+const $=id=>document.getElementById(id), open=new Set(), typed={};
+const el=(t,text,p)=>{const e=document.createElement(t);e.textContent=text;p&&p.append(e);return e};
+async function post(url,body){
+  const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:body&&JSON.stringify(body)});
+  $("msg").textContent=r.ok?"Done":"Error: "+JSON.stringify((await r.json()).detail);load();
+}
+$("f").onsubmit=e=>{e.preventDefault();post("/api/apps",Object.fromEntries(new FormData(e.target)))};
+async function load(){
+  const s=await(await fetch("/api/state")).json();
+  if(document.activeElement.parentNode.parentNode!==$("apps")){
+    $("apps").replaceChildren();
+    for(const a of s.apps){
+      const row=el("div","",$("apps"));
+      const link=el("a",a.name,row);link.href=`http://${a.name}.localhost:8080`;link.target="_blank";
+      const i=el("input","",row);i.value=typed[a.name]??a.image;i.oninput=()=>typed[a.name]=i.value;
+      el("button","Deploy",row).onclick=()=>post(`/api/apps/${a.name}/deploy`,{image:i.value});
+    }
+  }
+  $("deps").replaceChildren();
+  for(const d of s.deps){
+    const box=el("div","",$("deps"));box.className="d "+d.status;
+    const tag=d.log.includes("AUTO ROLLBACK")?"Automatic rollback. ":d.log.includes("MANUAL ROLLBACK")?"Manual rollback. ":"";
+    el("div",tag+`#${d.id} ${d.app}, ${d.image}: ${d.status} (${Math.round(d.seconds||0)} s, ${new Date(d.created*1000).toLocaleString()})`,box);
+    if(d.status==="superseded")el("button","Roll back to this",box).onclick=()=>post("/api/rollback/"+d.id);
+    const det=el("details","",box);det.open=open.has(d.id);el("summary","Logs",det);el("pre",d.log,det);
+    det.ontoggle=()=>det.open?open.add(d.id):open.delete(d.id);
+  }
+}
+load();setInterval(load,2000);
+</script>
